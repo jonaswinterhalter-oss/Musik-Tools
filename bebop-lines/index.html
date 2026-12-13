@@ -146,6 +146,11 @@ button{cursor:pointer}
 .beat.s16 .n{font-size:12px;min-width:20px}
 .n{min-width:26px;height:28px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;font-weight:600;font-size:14px;color:#161311;background:#F1EEE8;padding:0 3px}
 .n.rest{background:transparent;color:#9c948a}
+.jump{align-self:center;font:700 15px/1 var(--body);color:#D22C06;margin:0 1px}
+.nums{position:relative}
+.nums.with-grp .nb{padding-bottom:34px}
+.grp{position:absolute;height:6px;border:1.6px solid;border-top:0;pointer-events:none}
+.grp span{position:absolute;left:-1px;top:7px;font:600 10.5px var(--body);letter-spacing:.02em;white-space:nowrap}
 .n.long{min-width:40px}
 
 /* Formel-Modus */
@@ -1521,8 +1526,10 @@ function drawSheet(host, R, opts) {
   return A;
 }
 function numbersView(R, A) {
-  const box = el('div', { class: 'nums' });
+  const box = el('div', { class: 'nums' + (S.colors && A.groups && A.groups.length ? ' with-grp' : '') });
   const label = chordLabelFn(R);
+  const nodeOf = {};
+  let prevMidi = null;
   for (let b = 0; b < R.bars.length - 1; b++) {
     const t0 = R.bars[b], t1 = R.bars[b + 1];
     const ev = R.ev.map((e, k) => ({ e, k })).filter(x => x.e.t >= t0 && x.e.t < t1);
@@ -1541,7 +1548,11 @@ function numbersView(R, A) {
         if (e.rest) { g.appendChild(el('span', { class: 'n rest' }, e.dur >= 24 ? '—' : '·')); return; }
         const ch = BB.chordAt(R, e.t);
         const deg = ch ? BB.degree(e.p, ch) : '?';
+        // Sprungpfeil ab Quarte (5 Halbtöne)
+        if (prevMidi !== null && Math.abs(e.p.mi - prevMidi) >= 5) g.appendChild(el('span', { class: 'jump', title: 'Sprung ' + (e.p.mi > prevMidi ? 'aufwärts' : 'abwärts') }, e.p.mi > prevMidi ? '↑' : '↓'));
+        prevMidi = e.p.mi;
         const n = el('span', { class: 'n' + (e.dur >= 12 ? ' long' : '') }, pretty(deg.replace(/b/g, '♭').replace(/#/g, '♯')));
+        nodeOf[k] = n;
         const ty = A.type[k];
         if (S.colors && ty && BBT.COLORS[ty] && ty !== 'scale' && ty !== 'trip' && ty !== 'other') { n.style.background = BBT.COLORS[ty]; n.style.color = '#fff'; }
         g.appendChild(n);
@@ -1549,6 +1560,30 @@ function numbersView(R, A) {
       beats.appendChild(g);
     }
     box.appendChild(el('div', { class: 'nb' }, head, beats));
+  }
+  // Bausteinklammern unter den Zahlen (wie in der Notenansicht)
+  if (S.colors && A.groups && A.groups.length) {
+    const draw = () => {
+      if (!box.isConnected) return;
+      box.querySelectorAll('.grp').forEach(x => x.remove());
+      const br = box.getBoundingClientRect();
+      A.groups.forEach(gr => {
+        const ns = []; for (let k = gr.from; k <= gr.to; k++) if (nodeOf[k]) ns.push(nodeOf[k]);
+        if (!ns.length) return;
+        // pro Zeile (Umbruch) aufteilen
+        const segs = [];
+        ns.forEach(n => { const r = n.getBoundingClientRect(); const s0 = segs[segs.length - 1]; if (s0 && Math.abs(s0.top - r.top) < 4) { s0.r = r.right; } else segs.push({ top: r.top, bottom: r.bottom, l: r.left, r: r.right }); });
+        const col = BBT.COLORS[gr.type] || '#9a9a9a';
+        segs.forEach((sg, i) => {
+          const d = el('div', { class: 'grp' }, i === 0 && gr.label ? el('span', null, gr.label) : null);
+          d.style.left = (sg.l - br.left + 1) + 'px'; d.style.width = Math.max(10, sg.r - sg.l - 2) + 'px';
+          d.style.top = (sg.bottom - br.top + 5) + 'px'; d.style.borderColor = col; d.style.color = col;
+          box.appendChild(d);
+        });
+      });
+    };
+    requestAnimationFrame(() => requestAnimationFrame(draw));
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw);
   }
   return box;
 }
