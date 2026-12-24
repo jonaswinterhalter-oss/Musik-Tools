@@ -501,7 +501,7 @@
   <header>
     <div class="eyebrow">John McNeil · Jazz Trumpet Techniques</div>
     <h1>Fingerübungen – Tempo-Trainer</h1>
-    <div class="sub">70 Fingerübungen, gebunden gespielt. Starte jede Übung bei 40&nbsp;BPM (halbe Note) und steigere um 5&nbsp;BPM, sobald drei Durchgänge in Folge sauber waren. Ziel: alle Übungen bei 160&nbsp;BPM.</div>
+    <div class="sub">70 Fingerübungen, gebunden gespielt. Starte jede Übung bei 40&nbsp;BPM (halbe Note) und steigere um 5&nbsp;BPM, sobald drei Durchgänge in Folge sauber waren – jeder Durchgang 4× am Stück. Ziel: alle Übungen bei 160&nbsp;BPM.</div>
     <div class="miles" id="miles"></div>
   </header>
 
@@ -690,7 +690,7 @@ const ARTS = {
   normal: null,
   silent: { ic: '🤫', name: 'Stumm', txt: '<b>Nicht blasen.</b> Ventile kräftig ganz hinunter, schnell wieder loslassen. Hör auf die Ventile: pro Griffwechsel genau <b>ein</b> Klick. Mehr als ein Klick heisst, die Finger gehen nicht gleichzeitig.' },
   left:   { ic: '✋', name: 'Linke Hand', txt: '<b>Mit der linken Hand greifen</b>, langsam und mit Metronom, dann steigern. Danach mit rechts weiter – laut McNeil sitzt es dann viel schneller. Die linke Hand hat ein <b>eigenes Tempo</b>.' },
-  ahead:  { ic: '⚡', name: 'Fingering ahead', txt: '<b>Langsames Tempo, jeder Ton staccato.</b> Sofort nach dem Anstoss in den nächsten Griff springen – der rote Griff läuft dir voraus. Trainiert die Reaktion.' },
+  ahead:  { ic: '⚡', name: 'Fingering ahead', txt: '<b>Langsames Tempo, jeder Ton staccato.</b> Sofort nach dem Anstoss in den nächsten Griff springen. Trainiert die Reaktion.' },
 };
 const LEFT_KEY = 'mcneil-left-v1';      // { "27": { bpm: 50, clean: 1, cleanBpm: 50 } }
 
@@ -1157,7 +1157,7 @@ function refreshTempoUI(){
   document.getElementById('failBtn').disabled = (bpm >= MAX_BPM);
   const rn = document.getElementById('runNote');
   rn.classList.toggle('flash', !!runNoteFlash);
-  rn.textContent = runNoteFlash || (CLEAN_NEEDED + ' saubere Durchgänge in Folge → +' + STEP + ' BPM. Ein Fehler setzt die Zählung zurück.');
+  rn.textContent = runNoteFlash || ('Ein Durchgang = 4 Wiederholungen ohne Pause. ' + CLEAN_NEEDED + ' saubere Durchgänge in Folge → +' + STEP + ' BPM. Ein Fehler setzt die Zählung zurück.');
   renderHistory();
   document.getElementById('histBox').hidden = isLeft();
   updateTickerHint();
@@ -1281,7 +1281,7 @@ function renderPractice(){
     ban.hidden = true;
   }
   const tk = document.getElementById('ticker');
-  tk.hidden = settings.art === 'normal';
+  tk.hidden = true;
   tk.classList.toggle('ahead', settings.art === 'ahead');
   document.getElementById('tkNowLbl').textContent = settings.art === 'ahead' ? 'Klingt' : 'Jetzt';
   document.getElementById('tkNextLbl').textContent = settings.art === 'ahead' ? 'Schon greifen' : 'Dann';
@@ -1407,7 +1407,8 @@ function cursorFrame(){
   showCursor(cursorAt(audioCtx.currentTime - lat));
   cursorRaf = requestAnimationFrame(cursorFrame);
 }
-function startCursor(){ curState = null; if(!cursorRaf) cursorRaf = requestAnimationFrame(cursorFrame); }
+// Mitlaufender Cursor abgeschaltet (stört bei schnellen Tempi)
+function startCursor(){}
 function stopCursor(){
   if(cursorRaf) cancelAnimationFrame(cursorRaf);
   cursorRaf = null; curState = null;
