@@ -1391,18 +1391,22 @@ try { const raw = localStorage.getItem(STORE); if (raw) { const x = JSON.parse(r
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) {} };
 
 /* ---------- Übungen & Tonarten ---------- */
+// Gespeichert wird immer die klingende Tonart; angezeigt und ausgewählt wird die notierte
+const toWritten = pc => BB.mod(pc + BB.INSTR[S.instr].s, 12);
+const toConcert = pc => BB.mod(pc - BB.INSTR[S.instr].s, 12);
+const keySeq = () => BB.keyOrder(S.cycle, toConcert(S.start));
 const linesOf = lvl => LINES.filter(l => l.lvl === lvl);
 const levelById = id => LEVELS.find(l => l.id === id);
 const refPc = ln => BB.parseRoot(ln.ref).r.pc;
 function keysFor(ln) {
   if (ln.keys === 'orig') return [refPc(ln)];
-  const order = BB.keyOrder(S.cycle, S.start);
+  const order = keySeq();
   return order;
 }
 function itemsOf(lvl) {
   const ls = linesOf(lvl), out = [];
   if (S.order === 'key' && !levelById(lvl).orig) {
-    const order = BB.keyOrder(S.cycle, S.start);
+    const order = keySeq();
     order.forEach(k => ls.forEach(l => out.push({ line: l, key: l.keys === 'orig' ? refPc(l) : k })));
     // doppelte Originaltonart-Einträge entfernen
     const seen = new Set(); return out.filter(it => { const id = itemId(it); if (seen.has(id)) return false; seen.add(id); return true; });
@@ -1486,13 +1490,13 @@ function chordLabelFn(R) {
     return s;
   };
 }
-function keyTitle(ln, key) {
-  // Anzeigename der Tonart (klingend), bei transponierenden Instrumenten zusätzlich geschrieben
+// Name der Tonart wie im Notenblatt (notiert); mit sounding = true die klingende
+function keyTitle(ln, key, sounding) {
   const table = ln.major ? BB.MAJ_KEYS : BB.DOM_KEYS;
-  const nm = pretty(table[key]);
-  const concert = ln.major ? nm + '-Dur' : nm + '7';
-  return concert;
+  const nm = pretty(table[sounding ? key : toWritten(key)]);
+  return ln.major ? nm + '-Dur' : nm + '7';
 }
+const soundsAs = (ln, key) => toWritten(key) !== key ? 'klingt ' + keyTitle(ln, key, true) : '';
 function writtenTitle(R) {
   const first = R.chords.find(c => !c.hidden);
   if (!first) return '';
@@ -1669,7 +1673,7 @@ function renderBook() {
   lineKeys.forEach(k => {
     const kr = store()[itemId({ line: ln, key: k })], s = stateOfRec(kr);
     strip.appendChild(el('button', { class: 'key s' + s, 'aria-current': k === key ? 'true' : 'false', title: keyTitle(ln, k) + (s === 2 ? ' – sitzt im Zieltempo' : s === 3 ? ' – sitzt bei ' + kr[3] : s === 1 ? ' – nochmal üben' : ''),
-      onclick: () => { S.cur = { lvl: S.level, line: ln.id, key: k }; save(); render(); } }, ln.keys === 'orig' ? 'Original' : PC_NAMES[k]));
+      onclick: () => { S.cur = { lvl: S.level, line: ln.id, key: k }; save(); render(); } }, ln.keys === 'orig' ? 'Original' : PC_NAMES[toWritten(k)]));
   });
   card.appendChild(strip);
   // Kopf des Notenblatts
@@ -1677,7 +1681,7 @@ function renderBook() {
   const R = realizeLine(ln, key);
   const title = ln.keys === 'orig' ? (ln.title || writtenTitle(R)) : keyTitle(ln, key);
   const degTxt = ln.deg ? (ln.deg.length <= 3 ? 'Start auf ' + ln.deg : ln.deg) : '';
-  const written = [S.instr !== 'C' && ln.keys !== 'orig' ? 'notiert: ' + writtenTitle(R) : '', degTxt].filter(Boolean).join(' · ');
+  const written = [ln.keys !== 'orig' ? soundsAs(ln, key) : '', degTxt].filter(Boolean).join(' · ');
   const sh = el('div', { class: 'sheet-head' },
     el('div', { class: 'keyname' }, title, el('small', null, written || '')),
     el('span', { class: 'spacer' }),
@@ -1691,13 +1695,13 @@ function renderBook() {
   card.appendChild(sh);
   // Gedächtnis: Vorlage in Referenztonart
   if (S.mode === 'mem' && ln.keys !== 'orig') {
-    const refKey = refPc(ln);
+    const refKey = toConcert(refPc(ln)); // Vorlage notiert in der Tonart des Buchs
     const RR = realizeLine(ln, refKey);
-    const cap = el('div', { class: 'note', style: 'padding-top:10px' }, 'Vorlage in ' + keyTitle(ln, refKey) + (S.instr !== 'C' ? ' (notiert ' + writtenTitle(RR) + ')' : ''));
+    const cap = el('div', { class: 'note', style: 'padding-top:10px' }, 'Vorlage in ' + keyTitle(ln, refKey));
     card.appendChild(cap);
     const refSheet = el('div', { class: 'sheet' }); card.appendChild(refSheet);
     requestAnimationFrame(() => drawSheet(refSheet, RR));
-    card.appendChild(el('div', { class: 'note', style: 'padding-top:10px;font-weight:600;color:var(--ink)' }, 'Deine Aufgabe: ' + title + (S.instr !== 'C' ? ' – notiert ' + writtenTitle(R) : '')));
+    card.appendChild(el('div', { class: 'note', style: 'padding-top:10px;font-weight:600;color:var(--ink)' }, 'Deine Aufgabe: ' + title));
   }
   const sheet = el('div', { class: 'sheet' });
   card.appendChild(sheet);
@@ -1743,7 +1747,7 @@ function genSide() {
   return box;
 }
 function genKey() {
-  const order = BB.keyOrder(S.cycle, S.start);
+  const order = keySeq();
   if (S.gen.keyMode === 'random') return order[Math.floor(Math.random() * 12)];
   return order[S.gen.keyIdx % 12];
 }
@@ -1773,7 +1777,7 @@ function renderGen() {
   const R = realizeLine(line, key);
   const tt = keyTitle(line, key);
   setAccomp(R, 'gen|' + g.text + '@' + key);
-  card.appendChild(el('div', { class: 'sheet-head' }, el('div', { class: 'keyname' }, tt, el('small', null, S.instr !== 'C' ? 'notiert: ' + writtenTitle(R) : BBT.PROGS[g.prog].name)), el('span', { class: 'spacer' }),
+  card.appendChild(el('div', { class: 'sheet-head' }, el('div', { class: 'keyname' }, tt, el('small', null, [soundsAs(line, key), BBT.PROGS[g.prog].name].filter(Boolean).join(' · '))), el('span', { class: 'spacer' }),
     el('div', { class: 'linenav' },
       el('button', { class: 'iconbtn', 'aria-label': 'Oktave tiefer', onclick: () => { S.oct.gen = (S.oct.gen || 0) - 1; save(); render(); } }, '8vb'),
       el('button', { class: 'iconbtn', 'aria-label': 'Oktave höher', onclick: () => { S.oct.gen = (S.oct.gen || 0) + 1; save(); render(); } }, '8va'))));
@@ -1966,7 +1970,10 @@ function accompBeat(time, beat, spb) {
   if (beat < ACC.from) return beat >= ACC.from - 4 ? 'Einzähler' : null;
   const pos = ((beat - ACC.from) * 12) % ACC.ticks, cs = ACC.chords;
   let ch = cs[0]; cs.forEach(x => { if (x.t <= pos) ch = x; });
-  if (pos % 48 === 0 || ch.t === pos) {
+  // Übungen mit nur einem Akkord: ab Tempo 100 jeder zweite Takt; Akkordwechsel klingen immer
+  const single = cs.every(x => x.pc === cs[0].pc && x.q === cs[0].q);
+  const rest = single && S.bpm >= 100 && Math.floor((beat - ACC.from) / 4) % 2 === 1;
+  if (!rest && (pos % 48 === 0 || ch.t === pos)) {
     let end = pos - pos % 48 + 48; cs.forEach(x => { if (x.t > pos && x.t < end) end = x.t; });
     playChord(time, ch, (end - pos) / 12 * spb - 0.08);
   }
