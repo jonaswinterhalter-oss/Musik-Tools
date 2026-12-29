@@ -983,16 +983,42 @@ function rankCandidates(exclude){
   list.sort((a,b) => (bpmOf(a) - bpmOf(b)) || lastTouched(a).localeCompare(lastTouched(b)) || (a - b));
   return list;
 }
+// Die 4 Übungen bleiben stehen, bis sie gesteigert wurden – auch über mehrere Tage.
+// Gesteigerte Übungen werden am nächsten Tag durch die nächste Kandidatin ersetzt.
 function pickToday(skip){
   let cand = rankCandidates(new Set(skip));
   if(cand.length < TODAY_N){ skip = []; cand = rankCandidates(new Set()); }
-  return { date: todayStr(), list: cand.slice(0, TODAY_N), skip: skip };
+  const list = cand.slice(0, TODAY_N), t = todayStr(), base = {}, since = {};
+  list.forEach(n => { base[n] = bpmOf(n); since[n] = t; });
+  return { date: t, list, base, since, skip };
+}
+function wasRaised(n){
+  const p = todayPlan;
+  if(bpmOf(n) >= MAX_BPM) return true;
+  if(p.base && p.base[n] !== undefined) return bpmOf(n) > p.base[n];
+  const up = (meta[n] || {}).up;          // ältere Pläne ohne Ausgangstempo
+  return !!up && up >= p.date;
 }
 function ensureTodayPlan(){
-  if(!todayPlan || todayPlan.date !== todayStr() || !Array.isArray(todayPlan.list)){
+  if(!todayPlan || !Array.isArray(todayPlan.list)){
     todayPlan = pickToday([]);
     saveToday();
+    return;
   }
+  if(todayPlan.date === todayStr()) return;
+  const t = todayStr();
+  const keep = todayPlan.list.filter(n => !wasRaised(n));
+  const done = todayPlan.list.filter(n => wasRaised(n));   // nicht gleich wieder vorschlagen
+  const base = {}, since = {};
+  keep.forEach(n => {
+    base[n] = (todayPlan.base && todayPlan.base[n] !== undefined) ? todayPlan.base[n] : bpmOf(n);
+    since[n] = (todayPlan.since && todayPlan.since[n]) || todayPlan.date;
+  });
+  let fill = rankCandidates(new Set(keep.concat(done))).slice(0, TODAY_N - keep.length);
+  if(keep.length + fill.length < TODAY_N) fill = rankCandidates(new Set(keep)).slice(0, TODAY_N - keep.length);
+  fill.forEach(n => { base[n] = bpmOf(n); since[n] = t; });
+  todayPlan = { date: t, list: keep.concat(fill), base, since, skip: [] };
+  saveToday();
 }
 function nextToday(){
   ensureTodayPlan();
@@ -1001,6 +1027,10 @@ function nextToday(){
   saveToday();
   renderToday();
   updateAllTiles();
+}
+function sinceText(n){
+  const d = daysSince(todayPlan.since && todayPlan.since[n]);
+  return d ? ' · seit ' + (d === 1 ? 'gestern' : d + ' Tagen') : '';
 }
 function renderToday(){
   ensureTodayPlan();
@@ -1013,15 +1043,16 @@ function renderToday(){
     if(isDone) done++;
     const m = meta[n] || {};
     let state;
+    const raised = todayPlan.base && todayPlan.base[n] !== undefined && bpm > todayPlan.base[n];
     if(bpm >= MAX_BPM) state = '✓ Zieltempo';
-    else if(m.up === todayStr()) state = '✓ heute gesteigert';
+    else if(raised) state = '✓ gesteigert · morgen kommt eine neue';
     else if(isDone) state = '✓ geübt';
     else state = 'offen';
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'today-card' + (isDone ? ' done' : '') + (n === currentEx ? ' active' : '');
     card.innerHTML = '<div class="tc-num">Übung ' + n + '</div>'
-      + '<div class="tc-bpm">' + bpm + ' BPM</div>'
+      + '<div class="tc-bpm">' + bpm + ' BPM' + sinceText(n) + '</div>'
       + '<div class="tc-state">' + state + '</div>';
     card.addEventListener('click', () => {
       selectExercise(n);
@@ -1035,11 +1066,11 @@ function renderToday(){
     note.textContent = 'Alle Übungen stehen auf ' + MAX_BPM + ' BPM.';
     btn.hidden = true;
   } else if(done >= todayPlan.list.length){
-    note.textContent = 'Alle ' + todayPlan.list.length + ' geübt.';
+    note.textContent = 'Alle ' + todayPlan.list.length + ' geübt. Nicht gesteigerte bleiben morgen stehen.';
     btn.textContent = '4 weitere';
     btn.hidden = false;
   } else {
-    note.textContent = done + ' von ' + todayPlan.list.length + ' geübt · zählt als geübt: Durchgang eingetragen, Tempo gesteigert oder 1 Minute mit Metronom.';
+    note.textContent = done + ' von ' + todayPlan.list.length + ' geübt. Eine Übung bleibt hier, bis du sie gesteigert hast – auch über mehrere Tage.';
     btn.textContent = 'andere 4';
     btn.hidden = false;
   }
